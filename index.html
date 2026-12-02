@@ -108,11 +108,6 @@ input,select,textarea{font:inherit;color:inherit}
 .example .ex-zh{font-size:17px;color:var(--text);margin-bottom:2px}
 
 .hint{text-align:center;color:var(--muted);font-size:13px;margin-top:14px;min-height:20px}
-.swipe-legend{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;margin-top:6px;
-  font-size:12px;color:var(--muted);text-align:center;user-select:none}
-.swipe-legend span:first-child{text-align:left;color:var(--again)}
-.swipe-legend span:last-child{text-align:right;color:var(--good)}
-.swipe-legend kbd{font-size:11px;padding:0 4px}
 kbd{font:inherit;font-size:12px;border:1px solid var(--border);border-bottom-width:2px;border-radius:6px;
   padding:1px 6px;background:var(--surface);color:var(--text)}
 
@@ -230,10 +225,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent)}
           </div>
         </div>
       </div>
-      <div class="hint" id="hint">Нажмите на карточку, чтобы увидеть ответ · <kbd>Пробел</kbd></div>
-      <div class="swipe-legend">
-        <span>← не помню</span><span>проверка · <kbd>Пробел</kbd></span><span>помню →</span>
-      </div>
+      <div class="hint" id="hint">Нажмите на карточку, чтобы увидеть ответ</div>
       <div class="actions hidden" id="rateRow">
         <button class="btn rate-again" data-rate="1">Снова<small id="iv1"></small></button>
         <button class="btn rate-hard" data-rate="2">Трудно<small id="iv2"></small></button>
@@ -809,7 +801,7 @@ function showPinyin(dir){
   return dir === "ru";
 }
 
-const HINT_FRONT = "Нажмите на карточку, чтобы увидеть ответ · <kbd>Пробел</kbd>";
+const HINT_FRONT = "Нажмите на карточку, чтобы увидеть ответ";
 
 function flip(){
   if (!session || !session.current || session.shown) return;
@@ -820,7 +812,7 @@ function flip(){
   for (let g=1;g<=4;g++) $("#iv"+g).textContent = ivs[g-1];
   $("#rateRow").classList.remove("hidden");
   const hint = slot.reps
-    ? "Свайп: ← не помню · → помню · или <kbd>1–4</kbd>"
+    ? "Свайп вправо — помню, влево — не помню"
     : "Новая карточка · свайп ← не помню · → помню";
   $("#hint").innerHTML = hint;
 }
@@ -934,7 +926,7 @@ function finishSwipe(time){
   const shown = !!(session && session.shown);
 
   if (!(shown && (far || fast))){
-    if (!shown) $("#hint").innerHTML = "Сначала посмотрите ответ: нажмите на карточку или <kbd>Пробел</kbd>, затем свайп";
+    if (!shown) $("#hint").innerHTML = "Сначала нажмите на карточку, чтобы увидеть ответ";
     card.classList.remove("swiping");
     if (prefersReducedMotion()) clearSwipeStyles();
     else {
