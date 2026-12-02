@@ -1,5 +1,5 @@
 /* Service worker: офлайн-кэш приложения */
-const CACHE = "zh-cards-v3";
+const CACHE = "zh-cards-v4";
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/favicon.png", "./icons/apple-touch-icon.png"];
 
