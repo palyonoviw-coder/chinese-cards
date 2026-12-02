@@ -59,11 +59,13 @@ input,select,textarea{font:inherit;color:inherit}
 .stats b{color:var(--text);font-weight:600}
 
 /* ---------- card ---------- */
-.stage{flex:1;display:flex;flex-direction:column}
-.card-wrap{perspective:1400px;flex:1;min-height:300px;display:flex;touch-action:pan-y;}
+.stage{flex:1;display:flex;flex-direction:column;min-height:0}
+/* Карточка прокладывается абсолютно: её высота не считается во flex-контейнере,
+   иначе container становится выше stage и клики/жесты по нему не попадают */
+.card-wrap{position:relative;flex:1;min-height:300px;perspective:1400px;touch-action:pan-y;}
 .card{
-  position:relative;width:100%;min-height:300px;transform-style:preserve-3d;
-  transition:transform .45s cubic-bezier(.2,.7,.25,1);
+  position:absolute;inset:0;transform-style:preserve-3d;
+  transition:transform .45s cubic-bezier(.2,.7,.25,1), translate .45s cubic-bezier(.2,.7,.25,1), rotate .45s cubic-bezier(.2,.7,.25,1);
 }
 .card.flipped{transform:rotateY(180deg)}
 /* Свайп: карточка едет за пальцем и наклоняется.
@@ -841,139 +843,173 @@ function rate(grade){
 
 /* ============================================================
    Свайпы: вправо — «Помню» (Хорошо), влево — «Не помню» (Снова)
+   Нативные mouse/touch-события, без библиотек.
    ============================================================ */
-const SWIPE = { thresh: 0.28, vel: 0.45, maxTilt: 14 };
-const swipeState = { tracking:false, active:false, x0:0, y0:0, dx:0, t0:0, tPrev:0, lastX:0, lastY:0, moved:false, pointerId:null, flying:false };
-let swipeTimer = null;
+const SWIPE = { thresh: 0.22, vel: 0.35, maxTilt: 14, startPx: 10, mouseStartPx: 14 };
 const supportsIndependentTransforms = typeof CSS !== "undefined" && CSS.supports("translate", "1px");
+let swipe = null;        // {kind:'touch'|'mouse', x0,y0,dx,dy,t0,lastX,lastMoveTime,active,moved}
+let swipeTimer = null;
+let swallowClick = false;
 
-function swipeElements(){
-  return { card: $("#card"), front: $("#cardFront"), back: $("#cardBack") };
+function swipeCard(){ return $("#card"); }
+function prefersReducedMotion(){
+  return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 }
-function setStamps(dx, shown){
-  const p = Math.min(1, Math.abs(dx) / (swipeElements().card.clientWidth * SWIPE.thresh || 120));
-  const on = k => Math.min(1, Math.max(0, k) * 2.2);
-  const okOp = dx > 0 ? on(p) : 0, noOp = dx < 0 ? on(p) : 0;
-  // штампы есть на обеих сторонах — держим прозрачность синхронной
-  document.querySelectorAll("#card .stamp.ok").forEach(el => { el.style.opacity = shown ? okOp : 0; });
-  document.querySelectorAll("#card .stamp.no").forEach(el => { el.style.opacity = shown ? noOp : 0; });
+
+function setStamps(dx, visible){
+  const w = swipeCard().clientWidth || window.innerWidth || 320;
+  const p = Math.min(1, Math.abs(dx) / Math.max(60, w * SWIPE.thresh));
+  const okOp = dx > 0 && visible ? Math.min(1, p * 2.2) : 0;
+  const noOp = dx < 0 && visible ? Math.min(1, p * 2.2) : 0;
+  document.querySelectorAll("#card .stamp.ok").forEach(el => { el.style.opacity = okOp || ""; });
+  document.querySelectorAll("#card .stamp.no").forEach(el => { el.style.opacity = noOp || ""; });
 }
-function applySwipe(dx, y){
-  const { card } = swipeElements();
-  if (prefersReducedMotion()) return;         // без движения карточки, только штампы и порог
+function paintSwipe(dx, dy){
+  if (prefersReducedMotion()) return;
+  const card = swipeCard();
   const tilt = SWIPE.maxTilt * Math.min(1, Math.abs(dx) / 220) * Math.sign(dx);
-  if (!supportsIndependentTransforms) return; // иначе слетит поворот на ответ
-  // независимые transform-свойства не мешают повороту на ответ
-  card.style.translate = `${dx}px ${y}px`;
-  card.style.rotate = `${tilt}deg`;
-}
-
-function onSwipeStart(e){
-  if (!session || !session.current || swipeState.flying) return;
-  if (e.pointerType === "mouse" && e.button !== 0) return;
-  if (e.target.closest && e.target.closest("[data-tts]")) return;
-  const st = swipeState;
-  st.tracking = true; st.active = false; st.moved = false;
-  st.x0 = e.clientX; st.y0 = e.clientY; st.dx = 0;
-  st.t0 = st.tPrev = performance.now(); st.lastX = e.clientX; st.lastY = e.clientY;
-  st.pointerId = e.pointerId;
-}
-
-function onSwipeMove(e){
-  const st = swipeState;
-  if (!st.tracking || e.pointerId !== st.pointerId) return;
-  const dx = e.clientX - st.x0, dy = e.clientY - st.y0;
-  if (!st.active){
-    // Начинаем жест, только если он явно горизонтальный
-    if (Math.abs(dx) < 8) return;
-    if (Math.abs(dx) < Math.abs(dy) * 1.2){ st.tracking = false; return; }
-    st.active = true;
-    const { card } = swipeElements();
-    card.classList.add("swiping");
-    if (window.PointerEvent && card.setPointerCapture){
-      try{ card.setPointerCapture(e.pointerId); }catch(_){}
-    }
+  if (supportsIndependentTransforms){
+    card.style.translate = dx + "px " + Math.max(-20, Math.min(20, dy * 0.25)) + "px";
+    card.style.rotate = tilt + "deg";
+  } else {
+    card.style.transform = "translate(" + dx + "px,0)";
   }
-  e.preventDefault();
-  st.moved = true;
-  st.dx = dx;
-  st.lastX = e.clientX; st.lastY = e.clientY;
-  applySwipe(dx, Math.max(-24, Math.min(24, dy * 0.25)));
-  if (session && session.shown) setStamps(dx, true);
 }
-
-function onSwipeEnd(e){
-  const st = swipeState;
-  if (!st.tracking || e.pointerId !== st.pointerId) return;
-  st.tracking = false;
-  if (st.active) endSwipe();
-}
-
-function endSwipe(){
-  const st = swipeState;
-  st.active = false;
-  if (!session || !session.current){ cancelSwipe(); return; }
-  const { card } = swipeElements();
-  const width = card.clientWidth || window.innerWidth;
-  const now = performance.now();
-  const velocity = Math.abs(st.lastX - st.x0) / Math.max(1, now - st.t0);   // px/мс
-  const far = Math.abs(st.dx) >= width * SWIPE.thresh;
-  const fast = Math.abs(st.dx) > 24 && velocity >= SWIPE.vel;
-  const shown = session.shown;
-  const right = st.dx > 0;
-  const commit = shown && Math.abs(st.dx) > 0 && (far || fast);
-
-  if (!commit){
-    if (!shown) $("#hint").innerHTML = "Сначала посмотрите ответ: нажмите на карточку или <kbd>Пробел</kbd>, затем оцените свайпом";
-    cancelSwipe();
-    return;
-  }
-
-  // Доводим карточку до края, потом переходим к следующей
-  const target = (right ? 1 : -1) * (width + 80);
-  const tilt = SWIPE.maxTilt * (right ? 1 : -1);
-  if (!prefersReducedMotion() && supportsIndependentTransforms){
-    card.style.transition = "translate .16s ease-out, rotate .16s ease-out";
-    card.style.translate = `${target}px 0px`;
-    card.style.rotate = `${tilt}deg`;
-  }
-  setStamps(st.dx, shown);
-  st.flying = true;
-  swipeTimer = setTimeout(() => {
-    st.flying = false;
-    cancelSwipe();
-    rate(right ? 3 : 1);
-  }, 165);
-}
-
-function resetSwipe(){
-  const st = swipeState;
-  st.active = false; st.dx = 0; st.tracking = false; st.pointerId = null;
-  const { card } = swipeElements();
+function clearSwipeStyles(){
+  const card = swipeCard();
   if (!card) return;
-  card.classList.remove("swiping");
   card.style.transition = "";
   card.style.translate = "";
   card.style.rotate = "";
   card.style.transform = "";
-  card.style.opacity = "";
-  document.querySelectorAll("#card .stamp").forEach(el => { el.style.opacity = ""; });
+  setStamps(0, false);
 }
-/* Отмена любых незавершённых жестов (новая карточка, выход из режима) */
+/* renderCard/showDone вызывают это перед сменой карточки */
 function cancelSwipe(){
-  clearTimeout(swipeTimer);
-  swipeTimer = null;
-  swipeState.flying = false;
-  resetSwipe();
+  if (swipeTimer){ clearTimeout(swipeTimer); swipeTimer = null; }
+  swipe = null;
+  clearSwipeStyles();
 }
-function prefersReducedMotion(){
-  return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+function beginSwipe(kind, x, y, time){
+  if (swipeTimer) return;                       // карточка уже улетает
+  if (!session || !session.current) return;
+  swipe = {kind, x0: x, y0: y, dx: 0, dy: 0, t0: time, lastX: x,
+           lastMoveTime: time, active: false, moved: false};
 }
-function onSwipeCancel(e){
-  const st = swipeState;
-  if (!st.tracking || (e && e.pointerId !== undefined && e.pointerId !== st.pointerId)) return;
-  st.tracking = false;
-  cancelSwipe();
+function isIgnoredTarget(target){
+  return !!(target && target.closest && target.closest("[data-tts]"));
+}
+
+function moveSwipe(x, y, time){
+  const s = swipe;
+  if (!s) return false;
+  s.dx = x - s.x0;
+  s.dy = y - s.y0;
+  if (!s.active){
+    if (Math.abs(s.dx) <= Math.abs(s.dy)) { swipe = null; return false; }  // вертикальный скролл
+    const need = s.kind === "mouse" ? SWIPE.mouseStartPx : SWIPE.startPx;
+    if (Math.abs(s.dx) < need) return false;
+    s.active = true;
+    swipeCard().classList.add("swiping");
+  }
+  s.moved = true;
+  s.lastX = x;
+  s.lastMoveTime = time;
+  paintSwipe(s.dx, s.dy);
+  setStamps(s.dx, !!(session && session.shown));
+  return true;
+}
+
+function finishSwipe(time){
+  const s = swipe;
+  if (!s) return;
+  if (!s.active){ swipe = null; return; }
+  swipe = null;
+  const card = swipeCard();
+  const width = card.clientWidth || window.innerWidth || 320;
+  const velocity = Math.abs(s.dx) / Math.max(1, (s.lastMoveTime || s.t0) - s.t0);
+  const far = Math.abs(s.dx) >= width * SWIPE.thresh;
+  const fast = Math.abs(s.dx) > 30 && velocity >= SWIPE.vel;
+  const shown = !!(session && session.shown);
+
+  if (!(shown && (far || fast))){
+    if (!shown) $("#hint").innerHTML = "Сначала посмотрите ответ: нажмите на карточку или <kbd>Пробел</kbd>, затем свайп";
+    card.classList.remove("swiping");
+    if (prefersReducedMotion()) clearSwipeStyles();
+    else {
+      card.style.transition = "translate .2s ease, rotate .2s ease, transform .2s ease, opacity .2s";
+      const reset = () => { document.querySelectorAll("#card .stamp").forEach(el => { el.style.opacity = ""; }); clearSwipeStyles(); };
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(reset));
+      else setTimeout(reset, 220);
+    }
+    return;
+  }
+
+  const right = s.dx > 0;
+  const target = (right ? 1 : -1) * (width + 120);
+  const tilt = SWIPE.maxTilt * (right ? 1 : -1);
+  const reduced = prefersReducedMotion();
+  swallowClick = s.kind === "mouse";
+  setStamps(s.dx, true);
+
+  const go = () => {
+    if (!reduced){
+      if (supportsIndependentTransforms){
+        card.style.transition = "translate .18s ease-out, rotate .18s ease-out";
+        card.style.translate = target + "px 0px";
+        card.style.rotate = tilt + "deg";
+      } else {
+        card.style.transition = "transform .18s ease-out";
+        card.style.transform = "translate(" + target + "px,0)";
+      }
+    }
+    swipeTimer = setTimeout(() => {
+      swipeTimer = null;
+      card.classList.remove("swiping");
+      clearSwipeStyles();
+      rate(right ? 3 : 1);
+    }, reduced ? 0 : 190);
+  };
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(go);
+  else go();
+}
+
+/* ---------- мышь ---------- */
+function onMouseDown(e){
+  if (e.button !== 0 || isIgnoredTarget(e.target)) return;
+  swallowClick = false;
+  beginSwipe("mouse", e.clientX, e.clientY, e.timeStamp);
+}
+function onMouseMove(e){
+  if (!swipe || swipe.kind !== "mouse") return;
+  if (moveSwipe(e.clientX, e.clientY, e.timeStamp)) e.preventDefault();
+}
+function onMouseUp(e){
+  if (!swipe || swipe.kind !== "mouse") return;
+  finishSwipe(e.timeStamp);
+}
+function onMouseLeave(){
+  if (swipe && swipe.kind === "mouse") finishSwipe(performance.now());
+}
+
+/* ---------- палец ---------- */
+function onTouchStart(e){
+  if (e.touches.length !== 1 || isIgnoredTarget(e.target)) return;
+  const t = e.touches[0];
+  beginSwipe("touch", t.clientX, t.clientY, e.timeStamp);
+}
+function onTouchMove(e){
+  if (!swipe || swipe.kind !== "touch" || e.touches.length !== 1) return;
+  const t = e.touches[0];
+  // при active:false браузер оставляет и вертикальный скролл, и повторные тапы
+  if (moveSwipe(t.clientX, t.clientY, e.timeStamp) && e.cancelable) e.preventDefault();
+}
+function onTouchEnd(e){
+  if (swipe && swipe.kind === "touch") finishSwipe(e.timeStamp);
+}
+function onTouchCancel(){
+  if (swipe && swipe.kind === "touch") cancelSwipe();
 }
 
 function showDone(empty){
@@ -1288,17 +1324,22 @@ $("#doneBack").addEventListener("click", () => showScreen("home"));
 $("#card").addEventListener("click", e => {
   const t = e.target.closest("[data-tts]");
   if (t){ speak(t.dataset.tts); return; }
-  if (swipeState.moved){ swipeState.moved = false; return; }   // это был свайп, не нажатие
+  if (swallowClick){ swallowClick = false; return; }   // после мышиного свайпа клик не переворачивает
   flip();
 });
 /* Указатель = мышь и палец. Слушаем на обёртке: стороны карточки перерисовываются на каждой карте. */
 {
   const wrap = $("#cardWrap");
-  wrap.addEventListener("pointerdown", onSwipeStart, {passive:true});
-  wrap.addEventListener("pointermove", onSwipeMove, {passive:false});
-  wrap.addEventListener("pointerup", onSwipeEnd);
-  wrap.addEventListener("pointercancel", onSwipeCancel);
-  wrap.addEventListener("lostpointercapture", onSwipeEnd);
+  // мышь
+  wrap.addEventListener("mousedown", onMouseDown);
+  wrap.addEventListener("mousemove", onMouseMove);
+  wrap.addEventListener("mouseup", onMouseUp);
+  wrap.addEventListener("mouseleave", onMouseLeave);
+  // палец: passive:false нужен, чтобы при свайпе можно было гасить скролл
+  wrap.addEventListener("touchstart", onTouchStart, {passive:true});
+  wrap.addEventListener("touchmove", onTouchMove, {passive:false});
+  wrap.addEventListener("touchend", onTouchEnd);
+  wrap.addEventListener("touchcancel", onTouchCancel);
 }
 $("#cardFront").addEventListener("keydown", e => {
   if (e.key === "Enter" || e.key === " "){ e.preventDefault(); flip(); }
