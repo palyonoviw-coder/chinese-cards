@@ -359,93 +359,37 @@ const DB_NAME = "zh-cards", DB_VER = 1, STORE = "kv";
 const LS_KEY = "zh-cards-v1";     // старый формат (копии до переезда на IDB)
 
 const SEED_DEFAULT = `
-你好		nǐhǎo		привет; здравствуйте
-谢谢		xièxie		спасибо
-再见		zàijiàn		до свидания
-请		qǐng		пожалуйста
-对不起		duìbuqǐ		извините; простите
-是		shì		быть; да
-不是		bú shì		нет; не быть
-我		wǒ		я
-你		nǐ		ты
-他		tā		он
-她		tā		она
-我们		wǒmen		мы
-名字		míngzi		имя; название
-什么		shénme		что; какой
-美国		Měiguó		США
-人		rén		человек
-请问		qǐngwèn		извините, можно спросить
-您		nín		вы (вежливо)
-贵姓		guìxìng		ваша фамилия (вежливо)
-姓		xìng		фамилия; носить фамилию
-叫		jiào		звать; называться
-呢		ne		а ... ? (вопрос)
-认识		rènshi		знать (человека)
-很		hěn		очень
-高兴		gāoxìng		рад; радостный
-想		xiǎng		хотеть; скучать
-学习		xuéxí		учиться
-汉语		Hànyǔ		китайский язык
-什么		shénme		что
-国		guó		страна
-中文		Zhōngwén		китайский язык (письменный)
-个		gè		счётное слово (штука)
-爸爸		bàba		папа
-妈妈		māma		мама
-的		de		притяжательная частица
-有		yǒu		иметь; есть
-没有		méiyǒu		не иметь; нет
-个		gè		счётное слово
-弟弟		dìdi		младший брат
-妹妹		mèimei		младшая сестра
-儿子		érzi		сын
-女儿		nǚ'ér		дочь
-哥哥		gēge		старший брат
-姐姐		jiějie		старшая сестра
-朋友		péngyou		друг
-今天		jīntiān		сегодня
-明天		míngtiān		завтра
-昨天		zuótiān		вчера
-不客气		bú kèqi		не за что
-对不起		duìbuqǐ		извините
-没关系		méi guānxi		ничего страшного
-喂		wèi		алло (по телефону)
-几		jǐ		сколько
-岁		suì		год (о возрасте)
-大了		dà le		уже большой
-吃		chī		есть (кушать)
-喝		hē		пить
-茶		chá		чай
-咖啡		kāfēi		кофе
-水		shuǐ		вода
-苹果		píngguǒ		яблоко
-米饭		mǐfàn		рис (варёный)
-菜		cài		блюдо; овощи
-好吃		hǎochī		вкусный
-喜欢		xǐhuan		нравиться; любить
-看		kàn		смотреть
-书		shū		книга
-电影		diànyǐng		кино; фильм
-听		tīng		слушать
-音乐		yīnyuè		музыка
-去		qù		идти; ехать
-来		lái		приходить
-学校		xuéxiào		школа
-工作		gōngzuò		работа; работать
-买东西		mǎi dōngxi		покупать вещи; делать покупки
-钱		qián		деньги
-多少		duōshao		сколько
-块		kuài		юань (в разговорной речи)
-太		tài		слишком
-贵		guì		дорогой
-便宜		piányi		дешёвый
-中国		Zhōngguó		Китай
-北京		Běijīng		Пекин
-上海		Shànghǎi		Шанхай
-语言		yǔyán		язык
-对		duì		правильно; к
-好		hǎo		хорошо`;
+第三届萌芽论坛	Di san jie Mengya Luntan	Третий форум «РОСТКИ»
+中国市场的机遇	Zhongguo shichang de jiyu	Возможности китайского рынка, потенциал для бизнеса и инвестиций в Китае
+中国市场的风险	Zhongguo shichang de fengxian	Риски китайского рынка
+伏尔加河沿岸联邦区	Fu'erjia he yan'an lianbang qu	Приволжский федеральный округ
+中国商会会长	Zhongguo shanghui huizhang	Председатель Китайской торговой палаты
+中国驻俄大使	Zhongguo zhu E dashi	Посол Китая в России
+揭牌仪式	jiepai yishi	Церемония открытия
+俄罗斯中国企业投资促进中心	Eluosi Zhongguo qiye touzi cujin zhongxin	Центр содействия инвестициям предприятий из Китая
+年轻的企业家	nianqing de qiyejia	Молодые предприниматели
+中俄经贸合作	Zhong-E jingmao hezuo	Российско-Китайское торгово-экономическое сотрудничество
+下诺夫格勒得木材工贸合作区	Xianuofugelede mucai gongmao hezuo qu	Лесопромышленный комплекс при ТПП Нижегородской области
+跨境合作	kuajing hezuo	Трансграничное сотрудничество
+互信互利	huxin huli	Взаимное доверие и взаимная выгода
+稳定的营商环境	wending de yingshang huanjing	Стабильная деловая (бизнес) среда
+海纳百川的包容力	hainabaichuan de baorong li	Способность (рынка) принимать разнообразие
+规则清晰的确定性	guize qingxi de quedingxing	Прозрачность и предсказуемость регуляторных мер
+青年强则国家强	qingnian qiang ze guojia qiang	Сильная молодёжь — сильная страна
+当代中国青年	dangdai Zhongguo qingnian	Современная китайская молодёжь
+伟大时代	weida shidai	Великая эпоха
+施展才干的舞台	shizhan caigan de wutai	Сцена для реализации талантов (возможности для профессионального роста)
+实现梦想的前景	shixian mengxiang de qianjing	Перспективы осуществления мечты (потенциал для достижения целей)
+14亿多人口构成的庞大消费市场	shisi yi duo renkou goucheng de pangda xiaofei shichang	Огромный потребительский рынок с населением 1,4 млрд человек
+一线城市对高端品质的需求	yixian chengshi dui gaoduan pinzhi de xuqiu	Спрос на высокое качество в мегаполисах (потребительские предпочтения в крупных городах)
+县域市场对高性价比商品的青睐	xianyu shichang dui gao xingjiabi shangpin de qinglai	Предпочтение товаров с высоким соотношением цены и качества в регионах (особенности спроса в регионах Китая)
+不同层次的需求	butong cengci de xuqiu	Потребности разных уровней
+农业企业	nongye qiye	Сельскохозяйственное предприятие
+50吨蜂蜜试水	wushi dun fengmi shishui	Пробная партия 50 тонн мёда
+口味适配性	kouwei shipei xing	Адаптация вкусовых предпочтений
+销售渠道问题	xiaoshou qudao wenti	Проблемы с каналами сбыта
+消费偏好	xiaofei pianhao	Потребительские предпочтения
+高性价比商品	gao xingjiabi shangpin	Товары с высоким соотношением цены и качества`;
 
 const DEFAULTS = {
   words: null,                    // null → колода из words.txt
@@ -1128,7 +1072,7 @@ function saveEditor(){
    Импорт / экспорт
    ============================================================ */
 function downloadText(filename, text, mime){
-  const blob = new Blob(["\ufeff" + text], {type: (mime||"text/plain") + ";charset=utf-8"});
+  const blob = new Blob(["﻿" + text], {type: (mime||"text/plain") + ";charset=utf-8"});
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = filename;
