@@ -533,6 +533,32 @@ async function loadSeedWords(){
   return seed;
 }
 
+/* Колода, взятая из words.txt, должна обновиться, если в репозитории заменили список.
+   Пользовательские колоды (правленные вручную) и прогресс не трогаем. */
+function deckFingerprint(list){
+  return JSON.stringify(list.map(w => [w.zh, w.pinyin, w.ru]));
+}
+async function syncSeedWords(){
+  if (state.wordsSource !== "seed") return false;
+  if (!(typeof location !== "undefined" && /^https?:$/.test(location.protocol))) return false;
+  try{
+    const r = await fetch("words.txt", {cache: "no-cache"});
+    if (!r.ok) return false;
+    const parsed = parseWords(await r.text()).words;
+    if (!parsed.length) return false;
+    // тот же список — ничего не делаем
+    if (deckFingerprint(parsed) === deckFingerprint(state.words)) return false;
+    // общий префикс сохраняет прогресс по совпадающим карточкам
+    const old = state.words;
+    const oldById = new Map(old.map((w, i) => [i, w.id]));
+    applyWordList(parsed.map((w, i) => (oldById.get(i) ? Object.assign({}, w, {id: oldById.get(i)}) : w)));
+    state.wordsSource = "seed";
+    dirty.words = true; dirty.meta = true; dirty.srs = true;
+    flush();
+    return true;
+  }catch(e){ return false; }
+}
+
 function ensureWords(){
   if (!state.words){
     state.words = parseWords(SEED_DEFAULT).words;
@@ -1309,6 +1335,10 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
     dirty.words = true;
     dirty.meta = true;
     flush();
+  } else if (await syncSeedWords()){
+    // words.txt из репозитория изменился — берём новый список
+    renderHome();
+    toast("Список слов обновлён из репозитория");
   }
   applyTheme();
   if (synth){
