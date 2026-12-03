@@ -112,17 +112,10 @@ kbd{font:inherit;font-size:12px;border:1px solid var(--border);border-bottom-wid
   padding:1px 6px;background:var(--surface);color:var(--text)}
 
 /* ---------- buttons ---------- */
-.actions{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
-.actions.hidden{display:none}
 .btn{border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:12px 8px;
   font-weight:600;font-size:14px;display:flex;flex-direction:column;align-items:center;gap:3px;
   transition:transform .08s,background .15s}
 .btn:active{transform:scale(.97)}
-.btn small{font-weight:400;font-size:12px;opacity:.75}
-.btn.rate-again{color:var(--again);border-color:color-mix(in srgb,var(--again) 35%,var(--border))}
-.btn.rate-hard{color:var(--hard);border-color:color-mix(in srgb,var(--hard) 35%,var(--border))}
-.btn.rate-good{color:var(--good);border-color:color-mix(in srgb,var(--good) 35%,var(--border))}
-.btn.rate-easy{color:var(--easy);border-color:color-mix(in srgb,var(--easy) 35%,var(--border))}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
 .btn.wide{grid-column:1/-1;flex-direction:row;justify-content:center;padding:14px}
 .btn.flat{border:none;background:transparent;color:var(--muted);padding:10px;font-weight:500}
@@ -225,13 +218,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent)}
           </div>
         </div>
       </div>
-      <div class="hint" id="hint">Нажмите на карточку, чтобы увидеть ответ</div>
-      <div class="actions hidden" id="rateRow">
-        <button class="btn rate-again" data-rate="1">Снова<small id="iv1"></small></button>
-        <button class="btn rate-hard" data-rate="2">Трудно<small id="iv2"></small></button>
-        <button class="btn rate-good" data-rate="3">Хорошо<small id="iv3"></small></button>
-        <button class="btn rate-easy" data-rate="4">Легко<small id="iv4"></small></button>
-      </div>
+       <div class="hint" id="hint">Нажмите на карточку — покажет ответ · свайп — оценка</div>
     </div>
     <div class="center hidden" id="doneBox">
       <div>
@@ -632,10 +619,6 @@ function setSlot(wordId, dir, s){
   saveSrs();
 }
 
-function previewIntervals(slot){
-  return [1,2,3,4].map(g => fmtInterval(srsNext(slot,g).iv));
-}
-
 function srsNext(slot, grade, now){
   now = now || Date.now();
   const s = {
@@ -773,15 +756,14 @@ function renderCard(){
   const front = $("#cardFront"), back = $("#cardBack");
   const stamps = `<span class="stamp no">✗ не помню</span><span class="stamp ok">✓ помню</span>`;
   $("#card").classList.remove("flipped");
-  $("#rateRow").classList.add("hidden");
   $("#hint").innerHTML = HINT_FRONT;
 
   if (dir === "zh"){
     front.innerHTML = stamps + `<span class="dir-tag">中文 → RU</span><div class="word zh">${esc(w.zh)}</div>` +
-      (pinyinOn ? `<div class="pinyin">${esc(w.pinyin)}</div>` : ``) +
-      (state.settings.showTts ? ttsBtnHtml(w.zh) : "");
+      (pinyinOn ? `<div class="pinyin">${esc(w.pinyin)}</div>` : ``);
     back.innerHTML = stamps + `<span class="dir-tag">ответ</span><div class="trans">${esc(w.ru)}</div>` +
-      `<div class="pinyin">${esc(w.pinyin)}</div>`;
+      `<div class="pinyin">${esc(w.pinyin)}</div>` +
+      (state.settings.showTts ? ttsBtnHtml(w.zh) : "");
   } else {
     front.innerHTML = stamps + `<span class="dir-tag">RU → 中文</span><div class="word small">${esc(w.ru)}</div>`;
     back.innerHTML = stamps + `<span class="dir-tag">ответ</span><div class="word zh">${esc(w.zh)}</div>` +
@@ -801,24 +783,16 @@ function showPinyin(dir){
   return dir === "ru";
 }
 
-const HINT_FRONT = "Нажмите на карточку, чтобы увидеть ответ";
+const HINT_FRONT = "Нажмите — ответ · свайп → помню, ← не помню";
 
 function flip(){
   if (!session || !session.current || session.shown) return;
   session.shown = true;
   $("#card").classList.add("flipped");
-  const slot = getSlot(session.current.wordId, session.current.dir);
-  const ivs = previewIntervals(slot);
-  for (let g=1;g<=4;g++) $("#iv"+g).textContent = ivs[g-1];
-  $("#rateRow").classList.remove("hidden");
-  const hint = slot.reps
-    ? "Свайп вправо — помню, влево — не помню"
-    : "Новая карточка · свайп ← не помню · → помню";
-  $("#hint").innerHTML = hint;
 }
 
 function rate(grade){
-  if (!session || !session.current || !session.shown) return false;
+  if (!session || !session.current) return false;
   const {wordId, dir} = session.current;
   setSlot(wordId, dir, srsNext(getSlot(wordId, dir), grade));
   session.index++;
@@ -909,7 +883,7 @@ function moveSwipe(x, y, time){
   s.lastX = x;
   s.lastMoveTime = time;
   paintSwipe(s.dx, s.dy);
-  setStamps(s.dx, !!(session && session.shown));
+  setStamps(s.dx, true);
   return true;
 }
 
@@ -923,10 +897,9 @@ function finishSwipe(time){
   const velocity = Math.abs(s.dx) / Math.max(1, (s.lastMoveTime || s.t0) - s.t0);
   const far = Math.abs(s.dx) >= width * SWIPE.thresh;
   const fast = Math.abs(s.dx) > 30 && velocity >= SWIPE.vel;
-  const shown = !!(session && session.shown);
 
-  if (!(shown && (far || fast))){
-    if (!shown) $("#hint").innerHTML = "Сначала нажмите на карточку, чтобы увидеть ответ";
+  // Оценивать можно и без переворота — карточка вернётся, если свайп слишком короткий
+  if (!(far || fast)){
     card.classList.remove("swiping");
     if (prefersReducedMotion()) clearSwipeStyles();
     else {
@@ -945,6 +918,12 @@ function finishSwipe(time){
   swallowClick = s.kind === "mouse";
   setStamps(s.dx, true);
 
+  const commit = () => {
+    swipeTimer = null;
+    card.classList.remove("swiping");
+    clearSwipeStyles();
+    rate(right ? 3 : 1);
+  };
   const go = () => {
     if (!reduced){
       if (supportsIndependentTransforms){
@@ -956,12 +935,7 @@ function finishSwipe(time){
         card.style.transform = "translate(" + target + "px,0)";
       }
     }
-    swipeTimer = setTimeout(() => {
-      swipeTimer = null;
-      card.classList.remove("swiping");
-      clearSwipeStyles();
-      rate(right ? 3 : 1);
-    }, reduced ? 0 : 190);
+    swipeTimer = setTimeout(commit, reduced ? 0 : 190);
   };
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(go);
   else go();
@@ -1007,7 +981,6 @@ function onTouchCancel(){
 function showDone(empty){
   cancelSwipe();
   $("#cardWrap").classList.add("hidden");
-  $("#rateRow").classList.add("hidden");
   $("#hint").classList.add("hidden");
   $("#doneBox").classList.remove("hidden");
   const soon = countDueSoon();
@@ -1336,10 +1309,6 @@ $("#card").addEventListener("click", e => {
 $("#cardFront").addEventListener("keydown", e => {
   if (e.key === "Enter" || e.key === " "){ e.preventDefault(); flip(); }
 });
-$("#rateRow").addEventListener("click", e => {
-  const b = e.target.closest("[data-rate]");
-  if (b) rate(Number(b.dataset.rate));
-});
 $("#wordsTa").addEventListener("input", updateParseInfo);
 $("#saveBtn").addEventListener("click", saveEditor);
 $("#cancelBtn").addEventListener("click", () => showScreen("home"));
@@ -1374,11 +1343,6 @@ $("#backupFile").addEventListener("change", async e => {
 document.addEventListener("keydown", e => {
   if (!$("#learn").classList.contains("active")) return;
   if (e.target.matches && e.target.matches("input,textarea,select")) return;
-  if (e.key === " " || e.key === "Enter"){
-    e.preventDefault();
-    if (session && session.current && !session.shown) flip();
-    return;
-  }
   if (e.key >= "1" && e.key <= "4"){
     e.preventDefault();
     rate(Number(e.key));
