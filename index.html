@@ -130,6 +130,15 @@ kbd{font:inherit;font-size:12px;border:1px solid var(--border);border-bottom-wid
 /* ---------- screens ---------- */
 .screen{display:none}
 .screen.active{display:flex;flex-direction:column;flex:1}
+.decks{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.deck-tab{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;
+  padding:12px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--border);
+  box-shadow:var(--shadow);transition:border-color .15s,background .15s}
+.deck-tab .t{font-weight:650;font-size:15px;line-height:1.25}
+.deck-tab .d{font-size:11.5px;color:var(--muted);line-height:1.3}
+.deck-tab .c{font-size:11.5px;color:var(--accent);margin-top:3px;font-weight:600}
+.deck-tab.active{border-color:var(--accent);background:var(--accent-soft)}
+@media (max-width:380px){ .deck-tab{padding:10px 10px} .deck-tab .t{font-size:13.5px} }
 .levels{display:grid;gap:10px}
 .level{display:flex;align-items:center;gap:14px;text-align:left;padding:16px;border-radius:14px;
   background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow)}
@@ -188,7 +197,15 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent)}
 
   <!-- ================= HOME ================= -->
   <section class="screen" id="home">
-    <div class="stats"><span>В колоде: <b id="homeTotal">0</b> слов</span><span id="homeDue"></span></div>
+    <div class="decks" id="deckTabs">
+      <button class="deck-tab" data-deck="zh">
+        <span class="t">中文 → Русский</span><span class="d">中文 · пиньинь · перевод</span>
+        <span class="c" data-count="zh"></span></button>
+      <button class="deck-tab" data-deck="ru">
+        <span class="t">Русский → 中文</span><span class="d">перевод · 中文 · пиньинь</span>
+        <span class="c" data-count="ru"></span></button>
+    </div>
+    <div class="stats"><span>В разделе: <b id="homeTotal">0</b> слов</span><span id="homeDue"></span></div>
     <div class="levels" id="levels"></div>
     <div class="row" style="justify-content:space-between;margin-top:auto">
       <button class="btn flat" id="startAll">► Учить всё</button>
@@ -232,7 +249,8 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent)}
 
   <!-- ================= EDITOR ================= -->
   <section class="screen" id="editor">
-    <div class="stats"><span><b>Список слов</b></span><span id="edCount"></span></div>
+    <div class="stats"><span><b>Список слов</b> · <span id="editorDeck">中文 → Русский</span></span><span id="edCount"></span></div>
+    <div class="help" style="margin-top:0">Порядок колонок: <b id="editorDeckLabel">中文 · пиньинь · перевод</b>. Можно писать и в любом другом порядке — приложение определит, где 中文, а где пиньинь.</div>
     <textarea id="wordsTa" spellcheck="false" placeholder="学习    xuéxí    学习 / учиться"></textarea>
     <div class="parse-info" id="parseInfo"></div>
     <div class="row">
@@ -251,11 +269,7 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent)}
     </div>
 
     <div class="section-title">Настройки</div>
-    <div class="section-title">Направление</div>
-    <div class="checks">
-      <label><input type="checkbox" id="dirZh"> 中文 → Русский</label>
-      <label><input type="checkbox" id="dirRu"> Русский → 中文</label>
-    </div>
+    <div class="help" style="margin-top:0">Раздел меняется на главном экране и не требует переключения направлений.</div>
     <div class="field" style="margin-top:12px">
       <label>Показывать pinyin при ответе</label>
       <select id="pinyinMode">
@@ -336,8 +350,14 @@ function splitLine(line){
   return parts;
 }
 
-function parseWords(text){
-  const out = [], errors = [];
+function isPinyin(s){ return /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü]|^[A-Za-z' -]+$/.test(s) && !/[\u3400-\u9fff\uf900-\ufaff]/.test(s); }
+function isHan(s){ return /[\u3400-\u9fff\uf900-\ufaff]/.test(s) && !/[A-Za-z]{3,}/.test(s.replace(/'[^']*'/g, "")); }
+
+/* Строка: три колонки в любом порядке — 中文 / pinyin / перевод.
+   Раздел 1 ожидает 中文 · пиньинь · перевод, раздел 2 — перевод · 中文 · пиньинь.
+   Если порядок перепутан, строки переставляются автоматически. */
+function parseWords(text, expect){
+  const out = [], errors = [], rows = [];
   text.split(/\r?\n/).forEach((raw, idx) => {
     const line = raw.trim();
     if (!line || line.startsWith("#") || line.startsWith("//")) return;
@@ -346,9 +366,25 @@ function parseWords(text){
       errors.push({n: idx+1, line});
       return;
     }
-    out.push({id: uid(), zh: parts[0], pinyin: parts[1], ru: parts.slice(2).join("; ")});
+    rows.push(parts);
+    const zh = parts[0], pinyin = parts[1], ru = parts.slice(2).join("; ");
+    out.push({id: uid(), zh, pinyin, ru});
   });
-  return {words: out, errors};
+  if (expect !== "zh") return {words: out, errors};
+  // раздел «Русский → 中文»: в строке три колонки, порядок может быть любой
+  const fixed = [], rest = [];
+  rows.forEach((parts, i) => {
+    const hanIdx = parts.findIndex(c => isHan(c));
+    const pyIdx = parts.findIndex((c, j) => j !== hanIdx && isPinyin(c) && !isHan(c));
+    if (hanIdx >= 0 && pyIdx >= 0){
+      const ruCols = parts.filter((_, j) => j !== hanIdx && j !== pyIdx);
+      fixed.push({id: uid(), ru: ruCols.join("; "), zh: parts[hanIdx], pinyin: parts[pyIdx]});
+    } else {
+      const zh = parts[0], pinyin = parts[1], ru = parts.slice(2).join("; ");
+      rest.push({id: uid(), zh, pinyin, ru});
+    }
+  });
+  return {words: fixed.concat(rest), errors};
 }
 
 /* ============================================================
@@ -391,8 +427,53 @@ const SEED_DEFAULT = `
 消费偏好	xiāofèi piānhào	Потребительские предпочтения
 高性价比商品	gāo xìngjiàbǐ shāngpǐn	Товары с высоким соотношением цены и качества`;
 
+/* Второй раздел: русский → 中文 (пиньинь с тонами) */
+const SEED_RU = `
+Дух нашего сотрудничества со странами Азии	我们与亚洲国家的合作精神	Wǒmen yǔ Yàzhōu guójiā de hézuò jīngshén
+Партнёрство, основанное на взаимном доверии	建立在互信基础上的伙伴关系	Jiànlì zài hùxìn jīchǔ shàng de huǒbàn guānxi
+Партнёрство, основанное на технологическом прогрессе	基于技术进步的伙伴关系	Jīyú jìshù jìnbù de huǒbàn guānxi
+Партнёрство, основанное на долгосрочной стратегии	基于长期战略的伙伴关系	Jīyú chángqī zhànlüè de huǒbàn guānxi
+Ключевые цифры и экономические показатели	关键数字和经济指标	Guānjiàn shùzì hé jīngjì zhǐbiāo
+Товарооборот России со странами Азии	俄罗斯与亚洲国家的贸易额	Éluósī yǔ Yàzhōu guójiā de màoyì'é
+Китайские инвестиции в российскую экономику	中国对俄罗斯经济的投资	Zhōngguó duì Éluósī jīngjì de tóuzī
+Рекордные показатели (инвестиций)	创纪录的投资指标	Chuàng jìlù de tóuzī zhǐbiāo
+Процессы привлечения инвестиций	吸引投资的过程	Xīyǐn tóuzī de guòchéng
+Взаимодействие с российскими и азиатскими предпринимателями	与俄罗斯和亚洲企业家互动	Yǔ Éluósī hé Yàzhōu qǐyèjiā hùdòng
+Развитие Российско-Азиатского предпринимательства	俄亚企业家精神的发展	É-Yà qǐyèjiā jīngshén de fāzhǎn
+Укрепление экономических и деловых связей	加强经济和商业联系	Jiāqiáng jīngjì hé shāngyè liánxì
+Совместные проекты инвестиций	联合投资项目	Liánhé tóuzī xiàngmù
+Совместные проекты технологического обмена	联合技术交流项目	Liánhé jìshù jiāoliú xiàngmù
+Расширение географии присутствия	扩大地理覆盖范围	Kuòdà dìlǐ fùgài fànwéi
+Поддержка бизнеса на международном уровне	在国际层面支持企业发展	Zài guójì céngmiàn zhīchí qǐyè fāzhǎn
+Развитие торгово-экономического партнёрства	发展经贸伙伴关系	Fāzhǎn jīngmào huǒbàn guānxi
+Ключевой торгово-экономический партнёр	关键(主要)经贸伙伴	Guānjiàn (zhǔyào) jīngmào huǒbàn
+Взаимный товарооборот двух стран	两国双边贸易额	Liǎng guó shuāngbiān màoyì'é
+Крупнейшие промышленные предприятия Китая	中国大型工业企业	Zhōngguó dàxíng gōngyè qǐyè
+Различные сектора экономики	产业分布	Chǎnyè fēnbù
+Банковская сфера	银行业领域	Yínhángyè lǐngyù
+Авиационная сфера	航空业领域	Hángkōngyè lǐngyù
+Машиностроительная сфера	机械制造领域	Jīxiè zhìzào lǐngyù
+Энергетическая сфера	能源领域	Néngyuán lǐngyù
+Фармацевтическая сфера	制药领域	Zhìyào lǐngyù
+Сельскохозяйственная сфера	农业领域	Nóngyè lǐngyù
+Активное взаимодействие (с предприятиями)	与企业的积极互动	Yǔ qǐyè de jíjí hùdòng
+Создание профильных рабочих групп	成立专门的工作组	Chénglì zhuānmén de gōngzuòzǔ
+Обсуждение вопросов с Министерством промышленности и торговли	与工业和贸易部讨论	Yǔ Gōngyè hé Màoyìbù tǎolùn
+Обсуждение вопросов с Министерством экономического развития	与经济发展部讨论问题	Yǔ Jīngjì Fāzhǎnbù tǎolùn wèntí
+Решение задач, стоящих перед компаниями	解决公司面临的问题	Jiějué gōngsī miànlín de wèntí
+Полное содействие (со стороны организации)	（来自机构(组织)的）全面协助	(Láizì jīgòu (zǔzhī) de) quánmiàn xiézhù
+Объём привлечённых инвестиций	吸引的投资额	Xīyǐn de tóuzī'é
+Региональные отделения (в России)	(俄罗斯)地区代表处	(Éluósī) dìqū dàibiǎochù
+Взаимодействие с бизнес-сообществом по всей стране	与全国商业界互动	Yǔ quánguó shāngyèjiè hùdòng
+Возможности для совместных проектов	联合项目共同实施	Liánhé xiàngmù gòngtóng shíshī
+Содействие развитию промышленности	促进工业发展	Cùjìn gōngyè fāzhǎn
+Динамично развивающиеся центры (города)	充满活力的发展中心	Chōngmǎn huólì de fāzhǎn zhōngxīn
+`;
+
 const DEFAULTS = {
-  words: null,                    // null → колода из words.txt
+  deck: "zh",                     // текущий раздел: "zh" (中文→RU) или "ru" (RU→中文)
+  decks: null,                    // {zh:{words,source}, ru:{words,source}}
+  words: null,                    // зеркало decks[deck] для текущего раздела
   wordsSource: "demo",
   settings: {
     dirZh: true, dirRu: false,
@@ -406,7 +487,17 @@ const DEFAULTS = {
 };
 
 const state = JSON.parse(JSON.stringify(DEFAULTS));
-let dirty = {meta:false, words:false, srs:false};
+let dirty = {meta:false, words:false, srs:false, decks:false};
+
+/* Разделы: ZH → RU (первая) и RU → ZH (вторая). У каждого свой прогресс и свой список слов. */
+const DECKS = {
+  zh: { key:"zh", title:"中文 → Русский", label:"中文 · пиньинь · перевод", file:"words.txt",   answer:"ru" },
+  ru: { key:"ru", title:"Русский → 中文", label:"перевод · 中文 · пиньинь", file:"words-ru.txt", answer:"zh" }
+};
+function deckKey(){ return DECKS[state.deck] ? state.deck : "zh"; }
+function deckInfo(){ return DECKS[deckKey()]; }
+function deckState(k){ if (!state.decks) state.decks = {}; if (!state.decks[k]) state.decks[k] = {words:null, source:"demo"}; return state.decks[k]; }
+function syncCurrentDeck(){ const d = deckState(deckKey()); state.words = d.words; state.wordsSource = d.source; }
 
 async function idbOpen(){
   return new Promise((res, rej) => {
@@ -454,36 +545,46 @@ function loadLegacyLS(){
 }
 
 async function loadState(){
-  let meta = null, words = null, srs = null;
+  let meta = null, decks = null, srs = null, legacyWords = null;
   if (storageMode === "idb"){
     try{
       meta = await idbGet("meta");
-      words = await idbGet("words");
+      decks = await idbGet("decks");
       srs = await idbGet("srs");
+      if (!decks) legacyWords = await idbGet("words");   // старая версия: одна колода в ключе words
     }catch(e){ storageMode = "ls"; }
   }
-  if (!meta && !words && !srs && storageMode === "ls"){
-    const legacy = loadLegacyLS();
-    if (legacy){
-      Object.assign(state.settings, legacy.settings);
-      state.srs = legacy.srs;
-      state.words = legacy.words;
-      state.wordsSource = "legacy";
-      dirty = {meta:true, words:true, srs:true};
+  if (meta){
+    Object.assign(state.settings, meta.settings || {});
+    if (DECKS[meta.deck]) state.deck = meta.deck;
+  }
+  if (decks && decks.data) state.decks = decks.data;
+  if (srs) state.srs = srs.map || {};
+  if (!state.decks && legacyWords && Array.isArray(legacyWords.list)){
+    // старая версия: одна колода — переносим её как есть, а в boot сверим с words.txt
+    state.decks = {zh: {words: legacyWords.list, source: "seed"}};
+    state.legacyDeck = true;
+    if (!meta) state.deck = "zh";
+    dirty.decks = true;
+  }
+  if (!state.decks && storageMode === "ls"){
+    const legacy = loadLegacyLS();           // старый формат localStorage
+    if (legacy && legacy.words){
+      state.decks = {zh: {words: legacy.words, source: "legacy"}};
+      Object.assign(state.settings, legacy.settings || {});
+      state.srs = legacy.srs || state.srs;
+      dirty.decks = true; dirty.meta = true; dirty.srs = true;
     }
   }
-  if (meta) Object.assign(state.settings, meta.settings || {});
-  if (words) state.words = words.list;
-  if (words) state.wordsSource = words.source || state.wordsSource;
-  if (srs) state.srs = srs.map || {};
+  syncCurrentDeck();
 }
 async function loadStateLS(){
   const legacy = loadLegacyLS();
   if (legacy){
     Object.assign(state.settings, legacy.settings);
     state.srs = legacy.srs;
-    state.words = legacy.words;
-    if (legacy.words) state.wordsSource = "legacy";
+    if (legacy.words) state.decks = {zh: {words: legacy.words, source: "legacy"}};
+    syncCurrentDeck();
   }
 }
 
@@ -496,12 +597,16 @@ function persist(parts){
 }
 async function flush(){
   const d = Object.assign({}, dirty);
-  dirty = {meta:false, words:false, srs:false};
-  if (!(d.meta || d.words || d.srs)) return;
+  dirty = {meta:false, words:false, srs:false, decks:false};
+  if (!(d.meta || d.words || d.srs || d.decks)) return;
   if (storageMode === "idb"){
     try{
-      if (d.meta) await idbSet("meta", {settings: state.settings, v: 1});
-      if (d.words) await idbSet("words", {list: state.words || [], source: state.wordsSource});
+      if (d.meta) await idbSet("meta", {settings: state.settings, deck: state.deck, v: 2});
+      if (d.decks || d.words){
+        if (!state.decks) state.decks = {};
+        Object.keys(DECKS).forEach(k => { if (!state.decks[k]) state.decks[k] = {words: [], source: "demo"}; });
+        await idbSet("decks", {data: state.decks, v: 2});
+      }
       if (d.srs) await idbSet("srs", {map: state.srs});
       return;
     }catch(e){
@@ -510,26 +615,52 @@ async function flush(){
     }
   }
   try{
-    localStorage.setItem(LS_KEY, JSON.stringify({words: state.words, settings: state.settings, srs: state.srs, source: state.wordsSource}));
+    localStorage.setItem(LS_KEY, JSON.stringify({decks: state.decks, deck: state.deck, settings: state.settings, srs: state.srs}));
   }catch(e){
     toast("Не удалось сохранить — хранилище заполнено");
   }
 }
 function saveMeta(){ persist(["meta"]); }
-function saveWords(){ persist(["words"]); }
+function saveWords(){ persist(["decks"]); }
 function saveSrs(){ persist(["srs"]); }
 
 /* Первый запуск: берём слова из words.txt (работает и из file://, и с GitHub Pages) */
-async function loadSeedWords(){
-  const seed = {list: parseWords(SEED_DEFAULT).words, source: "demo"};
-  if (!(typeof location !== "undefined" && /^https?:$/.test(location.protocol))) return seed;   // file:// и др.
+async function fetchDeckFile(k){
+  const key = DECKS[k] ? k : deckKey();
+  if (!(typeof location !== "undefined" && /^https?:$/.test(location.protocol))) return null;
   try{
-    const r = await fetch("words.txt", {cache: "no-cache"});
-    if (!r.ok) throw new Error(r.status);
-    const txt = await r.text();
-    const parsed = parseWords(txt).words;
-    if (parsed.length) return {list: parsed, source: "seed"};
-  }catch(e){ /* офлайн или файла нет — остаёмся на встроенном списке */ }
+    const r = await fetch(DECKS[key].file, {cache: "no-cache"});
+    if (!r.ok) return null;
+    const expect = DECKS[key].answer === "zh" ? "zh" : "ru";   // RU→ZH: колонки в порядке «перевод · 中文 · пиньинь»
+    const parsed = parseWords(await r.text(), expect).words;
+    return parsed.length ? parsed : null;
+  }catch(e){ return null; }
+}
+function deckSeedWords(k){
+  const key = DECKS[k] ? k : deckKey();
+  const src = DECKS[key].answer === "zh" ? SEED_RU : SEED_DEFAULT;
+  return parseWords(src, DECKS[key].answer === "zh" ? "zh" : "ru").words;
+}
+/* Старая версия хранила одну колоду с произвольными id. Чтобы прогресс по ней
+   не потерялся, сопоставляем старые карточки с новыми по содержимому и переносим записи SRS. */
+function syncLegacyAlias(oldWords){
+  if (!oldWords || !oldWords.length) return;
+  let moved = 0;
+  for (const w of oldWords){
+    const target = state.words.find(n => n.zh === w.zh && n.pinyin === w.pinyin && n.ru === w.ru);
+    if (!target || target.id === w.id) continue;
+    ["zh","ru"].forEach(d => {
+      const s = state.srs[slotKey(w.id, d)];
+      if (s){ state.srs[slotKey(target.id, d)] = s; move++; }
+    });
+  }
+  if (moved){ dirty.srs = true; saveSrs(); }
+}
+async function loadSeedWords(k){
+  const key = DECKS[k] ? k : deckKey();
+  const seed = {words: deckSeedWords(key), source: "demo"};
+  const online = await fetchDeckFile(key);
+  if (online) return {words: online, source: "seed"};
   return seed;
 }
 
@@ -538,37 +669,92 @@ async function loadSeedWords(){
 function deckFingerprint(list){
   return JSON.stringify(list.map(w => [w.zh, w.pinyin, w.ru]));
 }
+async function syncSeedDeck(key){
+  const k = DECKS[key] ? key : deckKey();
+  const ds = deckState(k);
+  if (ds.source !== "seed" || !ds.words) return false;
+  const online = await fetchDeckFile(k);
+  if (!online) return false;
+  if (deckFingerprint(online) === deckFingerprint(ds.words)) return false;
+  const prevDir = state.deck, prevWords = state.words;
+  state.deck = k; state.words = ds.words;
+  if (DECKS[k].answer === "zh") applyRuWordList(online, "seed");   // вторая колода: 1=русский, 2=中文, 3=пиньинь
+  else applyWordList(online, "seed");
+  state.deck = prevDir; state.words = prevWords;
+  return true;
+}
 async function syncSeedWords(){
-  if (state.wordsSource !== "seed") return false;
-  if (!(typeof location !== "undefined" && /^https?:$/.test(location.protocol))) return false;
-  try{
-    const r = await fetch("words.txt", {cache: "no-cache"});
-    if (!r.ok) return false;
-    const parsed = parseWords(await r.text()).words;
-    if (!parsed.length) return false;
-    // тот же список — ничего не делаем
-    if (deckFingerprint(parsed) === deckFingerprint(state.words)) return false;
-    // общий префикс сохраняет прогресс по совпадающим карточкам
-    const old = state.words;
-    const oldById = new Map(old.map((w, i) => [i, w.id]));
-    applyWordList(parsed.map((w, i) => (oldById.get(i) ? Object.assign({}, w, {id: oldById.get(i)}) : w)));
-    state.wordsSource = "seed";
-    dirty.words = true; dirty.meta = true; dirty.srs = true;
-    flush();
-    return true;
-  }catch(e){ return false; }
+  let changed = false;
+  for (const k of Object.keys(DECKS)) if (await syncSeedDeck(k)) changed = true;
+  syncCurrentDeck();
+  if (changed){ dirty.decks = true; dirty.meta = true; flush(); }
+  return changed;
 }
 
 function ensureWords(){
-  if (!state.words){
-    state.words = parseWords(SEED_DEFAULT).words;
-    state.wordsSource = "demo";
+  const ds = deckState(deckKey());
+  if (!ds.words){
+    ds.words = deckSeedWords();
+    ds.source = "demo";
+    state.words = ds.words; state.wordsSource = ds.source;
     saveWords();
   }
+  state.words = ds.words;
   return state.words;
 }
-function wordsAsText(){
-  return ensureWords().map(w => [w.zh, w.pinyin, w.ru].join("\t")).join("\n");
+/* Текст списка для раздела k: в разделе «перевод · 中文 · пиньинь» (например, RU→ZH)
+   порядок колонок другой, поэтому разбор проверяет сам порядок. */
+function deckText(k){
+  const d = DECKS[k || deckKey()];
+  const list = (state.decks && state.decks[d.key] && state.decks[d.key].words) || [];
+  const ruFirst = d.answer === "zh";                    // раздел «Русский → 中文»
+  return list.map(w => (ruFirst ? [w.ru, w.zh, w.pinyin] : [w.zh, w.pinyin, w.ru]).join("\t")).join("\n");
+}
+
+/* Страховка данных: карточка должна иметь 中文 в zh, пиньинь в pinyin и перевод в ru.
+   Если из файла пришли перепутанные колонки, строки автоматически исправляются. */
+const HAN_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
+const PY_RE = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü]/;
+function normalizeDeck(list){
+  return (list || []).map(w => {
+    const vals = [w.ru, w.zh, w.pinyin].map(v => String(v == null ? "" : v));
+    const find = (re, used) => vals.findIndex((v, i) => !used.has(i) && re.test(v));
+    const used = new Set();
+    const pyI = find(PY_RE, used); if (pyI >= 0) used.add(pyI);
+    const hanI = find(HAN_RE, used); if (hanI >= 0) used.add(hanI);
+    const ruI = [0,1,2].find(i => !used.has(i));
+    if (pyI < 0 || hanI < 0 || ruI === undefined) return w;    // похоже, всё в порядке
+    return Object.assign({}, w, { zh: vals[hanI], pinyin: vals[pyI], ru: vals[ruI] });
+  });
+}
+function wordsAsText(){ return deckText(); }
+/* Перезапись второй колоды: строка — перевод, 中文, пиньинь */
+function applyRuWordList(words, source){
+  const src = source || "user";
+  const old = ensureWords();
+  const key = w => w.ru + "|" + w.zh + "|" + w.pinyin;
+  const oldByKey = new Map(old.map(w => [key(w), w]));
+  const oldSrs = state.srs;
+  const seen = new Set(), list = [], newSrs = {};
+  let n = 0;
+  words.forEach(w => {
+    if (seen.has(key(w))) return;
+    seen.add(key(w));
+    const prev = oldByKey.get(key(w));
+    const id = src === "seed" ? (w.id || "s" + (++n)) : (prev ? prev.id : w.id);
+    list.push({id, zh: w.zh, pinyin: w.pinyin, ru: w.ru});
+    if (prev){
+      ["zh","ru"].forEach(d => { const s = oldSrs[slotKey(prev.id, d)]; if (s) newSrs[slotKey(id, d)] = s; });
+    } else {
+      ["zh","ru"].forEach(d => { const s = oldSrs[slotKey(w.id, d)]; if (s && !newSrs[slotKey(id, d)]) newSrs[slotKey(id, d)] = s; });
+    }
+  });
+  state.srs = Object.assign({}, oldSrs, newSrs);      // прогресс остальных разделов не трогаем
+  const ds = deckState("ru");
+  ds.words = list;
+  if (src !== "seed" || !ds.source || ds.source === "demo") ds.source = src;
+  state.words = list; state.wordsSource = ds.source;
+  saveWords(); saveSrs();
 }
 
 /* ============================================================
@@ -643,12 +829,7 @@ function fmtInterval(days){
 /* ============================================================
    Колода / сессии
    ============================================================ */
-function directions(){
-  const s = state.settings, out = [];
-  if (s.dirZh) out.push("zh");
-  if (s.dirRu) out.push("ru");
-  return out.length ? out : ["zh"];
-}
+function directions(){ return [deckInfo().answer]; }
 
 function buildWordStats(){
   const words = ensureWords();
@@ -713,15 +894,14 @@ function updateSessionMeta(){
   const pct = session.total ? (session.done / session.total) * 100 : 0;
   $("#progBar").style.width = pct + "%";
   $("#lLevel").textContent = session.level === "all" ? "Всё подряд" : "Уровень " + session.level;
-  $("#lDirection").textContent = state.settings.dirZh && state.settings.dirRu ? "中文 ⇄ RU" :
-    (state.settings.dirZh ? "中文 → RU" : "RU → 中文");
+  $("#lDirection").textContent = deckInfo().title;
 }
 
 function renderCard(){
   updateSessionMeta();
   cancelSwipe();
   const w = currentWord();
-  const dir = session.current.dir;
+  const dir = session.current.dir;       // "ru" = отвечаем переводом, "zh" = отвечаем 中文
   const pinyinOn = showPinyin(dir);
   const front = $("#cardFront"), back = $("#cardBack");
   const stamps = `<span class="stamp no">✗ не помню</span><span class="stamp ok">✓ помню</span>`;
@@ -750,7 +930,7 @@ function showPinyin(dir){
   const m = state.settings.pinyinMode;
   if (m === "always") return true;
   if (m === "never") return false;
-  return dir === "ru";
+  return dir === "zh";
 }
 
 const HINT_FRONT = "Нажмите — ответ · свайп → помню, ← не помню";
@@ -977,6 +1157,11 @@ function countDueSoon(){
 function renderHome(){
   const w = ensureWords();
   const st = buildWordStats();
+  document.querySelectorAll(".deck-tab").forEach(b => b.classList.toggle("active", b.dataset.deck === deckKey()));
+  document.querySelectorAll("[data-count]").forEach(el => {
+    const ds = state.decks && state.decks[el.dataset.count];
+    el.textContent = ds && ds.words ? ds.words.length + " слов" : "пусто";
+  });
   $("#homeTotal").textContent = w.length;
   $("#homeDue").innerHTML = `К повторению: <b>${st.totalDue}</b> · Новых: <b>${st.totalNew}</b>`;
   const labels = ["Новые / 1 день","2–3 дня","4–7 дней","8–14 дней","15–20 дней","Выучено (≥21 д)"];
@@ -1003,6 +1188,24 @@ function renderHome(){
 /* ============================================================
    Экраны
    ============================================================ */
+function switchDeck(key){
+  if (!DECKS[key] || key === deckKey()) return;
+  session = null;
+  state.deck = key;
+  const ds = deckState(key);
+  if (!ds.words){
+    // первый заход в раздел: берём встроенный список, онлайн — words-файл из репозитория
+    ensureWords();
+    flush();
+  }
+  syncCurrentDeck();
+  saveMeta();
+  dirty.decks = true;          // зеркало section тоже нужно сохранить
+  flush();
+  renderHome();
+  const n = ensureWords().length;
+  toast(DECKS[key].title + " · " + n + " слов");
+}
 function showScreen(name){
   ["home","learn","editor"].forEach(s => $("#"+s).classList.toggle("active", s === name));
   if (name === "home"){ session = null; renderHome(); }
@@ -1025,12 +1228,12 @@ const SOURCE_LABEL = {
 };
 function openEditor(){
   session = null;
+  $("#editorDeck").textContent = deckInfo().title;
+  $("#editorDeckLabel").textContent = deckInfo().label;
   $("#wordsTa").value = wordsAsText();
   $("#edCount").textContent = `${ensureWords().length} слов`;
   $("#sourceLabel").textContent = SOURCE_LABEL[state.wordsSource] || "мой список";
   const s = state.settings;
-  $("#dirZh").checked = s.dirZh;
-  $("#dirRu").checked = s.dirRu;
   $("#pinyinMode").value = s.pinyinMode;
   $("#newLimit").value = s.newLimit;
   $("#showTts").checked = s.showTts;
@@ -1040,50 +1243,64 @@ function openEditor(){
 }
 
 function updateParseInfo(){
-  const {words, errors} = parseWords($("#wordsTa").value);
+  const {words, errors} = parseWords($("#wordsTa").value, deckInfo().answer === "zh" ? "ru" : "zh");
   const el = $("#parseInfo");
   el.className = "parse-info " + (errors.length ? "err" : "ok");
   el.textContent = `Распознано: ${words.length}` +
     (errors.length ? ` · не распознано строк: ${errors.length} (стр. ${errors.slice(0,5).map(e=>e.n).join(", ")}${errors.length>5?"…":""})` : " ✓");
 }
 
-/* Перезапись колоды с сохранением прогресса одинаковых слов */
-function applyWordList(words){
+/* Перезапись колоды с сохранением прогресса одинаковых слов.
+   source: "user" (правка руками), "seed" (файл из репозитория), "legacy" (перенос со старой версии). */
+function applyWordList(words, source){
+  const src = source || "user";
   const old = ensureWords();
   const oldByKey = new Map(old.map(w => [w.zh + "|" + w.pinyin + "|" + w.ru, w]));
+  const oldSrs = state.srs;
   const newSrs = {};
   const seen = new Set();
   const list = [];
+  let n = 0;
   words.forEach(w => {
     const k = w.zh + "|" + w.pinyin + "|" + w.ru;
     if (seen.has(k)) return;
     seen.add(k);
     const prev = oldByKey.get(k);
-    const id = prev ? prev.id : w.id;
+    // из файла приходят стабильные id (позиция строки) — они переживают перезапуск
+    const id = src === "seed" ? (w.id || "s" + (++n)) : (prev ? prev.id : w.id);
     list.push({id, zh: w.zh, pinyin: w.pinyin, ru: w.ru});
     if (prev){
       ["zh","ru"].forEach(d => {
-        const s = state.srs[slotKey(prev.id, d)];
+        const s = oldSrs[slotKey(prev.id, d)];
         if (s) newSrs[slotKey(id, d)] = s;
+      });
+    } else {
+      ["zh","ru"].forEach(d => {
+        const s = oldSrs[slotKey(w.id, d)];
+        if (s && !newSrs[slotKey(id, d)]) newSrs[slotKey(id, d)] = s;
       });
     }
   });
-  state.words = list;
-  state.srs = newSrs;
+  // прогресс других разделов и остальные записи не трогаем
+  state.srs = Object.assign({}, oldSrs, newSrs);
+  const ds = deckState(deckKey());
+  ds.words = list;
+  ds.source = src === "seed" ? ds.source : src;
+  if (src === "seed" && (!ds.source || ds.source === "demo")) ds.source = "seed";
+  state.words = list; state.wordsSource = ds.source;
   saveWords();
   saveSrs();
 }
 
 function saveEditor(){
-  const {words, errors} = parseWords($("#wordsTa").value);
+  // порядок колонок зависит от раздела: в RU-разделе строки — перевод · 中文 · пиньинь
+  const inRuDeck = deckInfo().answer === "zh";
+  const {words, errors} = parseWords($("#wordsTa").value, inRuDeck ? "zh" : "ru");
   if (errors.length && !confirm(`Не удалось распознать строк: ${errors.length}.\nПродолжить и сохранить остальные?`)) return;
-  applyWordList(words);
-  state.wordsSource = "user";
+  if (inRuDeck) applyRuWordList(words, "user");
+  else applyWordList(words, "user");
 
   const s = state.settings;
-  if (!$("#dirZh").checked && !$("#dirRu").checked) $("#dirZh").checked = true;
-  s.dirZh = $("#dirZh").checked;
-  s.dirRu = $("#dirRu").checked;
   s.pinyinMode = $("#pinyinMode").value;
   s.newLimit = clamp(parseInt($("#newLimit").value,10) || 0, 0, 500);
   s.showTts = $("#showTts").checked;
@@ -1108,7 +1325,9 @@ function downloadText(filename, text, mime){
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 }
 function exportWordsFile(){
-  downloadText("китайские-слова.txt", ensureWords().map(w => [w.zh, w.pinyin, w.ru].join("\t")).join("\r\n"));
+  const ruFirst = deckInfo().answer === "zh";
+  const text = ensureWords().map(w => (ruFirst ? [w.ru, w.zh, w.pinyin] : [w.zh, w.pinyin, w.ru]).join("\t")).join("\r\n");
+  downloadText(ruFirst ? "китайские-слова-ru-zh.txt" : "китайские-слова.txt", text);
 }
 function refreshStorageNote(){
   const persisted = navigator.storage && navigator.storage.persisted ? navigator.storage.persisted() : null;
@@ -1131,23 +1350,25 @@ async function askPersist(){
 }
 function exportBackup(){
   flush().then(() => {
-    const data = {app: "zh-cards", v: 2, exportedAt: new Date().toISOString(),
-      settings: state.settings, source: state.wordsSource, words: ensureWords(), srs: state.srs};
+    const data = {app: "zh-cards", v: 3, exportedAt: new Date().toISOString(),
+      settings: state.settings, deck: deckKey(), decks: state.decks, srs: state.srs,
+      source: state.wordsSource, words: ensureWords()};
     downloadText(`zh-cards-backup-${new Date().toISOString().slice(0,10)}.json`, JSON.stringify(data), "application/json");
   });
 }
 
 /* Импорт текста: «дополнить» или «заменить» */
 function importText(text, mode){
-  const {words, errors} = parseWords(text);
+  const ruFirst = deckInfo().answer === "zh";
+  const {words, errors} = parseWords(text, ruFirst ? "zh" : "ru");
   if (!words.length){ toast(errors.length ? "Не удалось распознать ни одной строки" : "Список пуст"); return; }
+  const apply = list => (ruFirst ? applyRuWordList(list, "user") : applyWordList(list, "user"));
   if (mode === "replace"){
-    if (!confirm(`Заменить колоду на импортированный список (${words.length})?\nПрогресс по совпадающим словам сохранится.`)) return;
-    applyWordList(words);
+    if (!confirm(`Заменить список раздела «${deckInfo().title}» импортированным (${words.length})?\nПрогресс по совпадающим словам сохранится.`)) return;
+    apply(words);
   } else {
-    applyWordList(ensureWords().concat(words));
+    apply(ensureWords().concat(words));
   }
-  state.wordsSource = "user";
   saveMeta();
   flush();
   $("#wordsTa").value = wordsAsText();
@@ -1163,10 +1384,20 @@ function importBackup(text){
   try{ data = JSON.parse(text); }catch(e){ toast("Это не JSON-бэкап"); return; }
   if (!data || !Array.isArray(data.words)){ toast("В файле нет списка слов"); return; }
   if (!confirm(`Восстановить бэкап: ${data.words.length} слов и весь прогресс?\nТекущие данные будут заменены.`)) return;
-  state.words = data.words.map(w => ({id: w.id || uid(), zh: w.zh, pinyin: w.pinyin, ru: w.ru}));
+  const norm = list => (Array.isArray(list) ? list.map(w => ({id: w.id || uid(), zh: w.zh, pinyin: w.pinyin, ru: w.ru})) : null);
+  if (data.decks){
+    state.decks = {};
+    Object.keys(DECKS).forEach(k => {
+      const d = data.decks[k];
+      if (d && norm(d.words)) state.decks[k] = {words: norm(d.words), source: d.source || "user"};
+    });
+    if (data.deck && DECKS[data.deck]) state.deck = data.deck;
+  } else if (data.words){
+    state.decks = {zh: {words: norm(data.words), source: "user"}};   // старый бэкап — одна колода
+  }
   state.srs = data.srs || {};
   if (data.settings) Object.assign(state.settings, data.settings);
-  state.wordsSource = "user";
+  syncCurrentDeck();
   dirty = {meta:true, words:true, srs:true};
   flush().then(() => { applyTheme(); showScreen("home"); toast("Бэкап восстановлен"); });
 }
@@ -1244,6 +1475,10 @@ $("#ttsBtn").addEventListener("click", () => {
   toast(state.settings.showTts ? "Озвучка включена" : "Озвучка выключена");
   if (session && session.current) renderCard();
 });
+$("#deckTabs").addEventListener("click", e => {
+  const b = e.target.closest("[data-deck]");
+  if (b) switchDeck(b.dataset.deck);
+});
 $("#installBtn").addEventListener("click", doInstall);
 $("#startAll").addEventListener("click", () => startSession("all"));
 $("#resetStats").addEventListener("click", () => {
@@ -1287,9 +1522,9 @@ $("#backupBtn").addEventListener("click", exportBackup);
 $("#persistBtn").addEventListener("click", askPersist);
 $("#persistBtnBottom").addEventListener("click", askPersist);
 $("#restoreDemo").addEventListener("click", () => {
-  if (!confirm("Заменить текущий список словами из words.txt (демо)?\nПрогресс по совпадающим словам сохранится.")) return;
-  applyWordList(parseWords(SEED_DEFAULT).words);
-  state.wordsSource = "demo";
+  if (!confirm("Вернуть в этот раздел исходный список (" + deckInfo().title + ")?\nПрогресс по совпадающим словам сохранится.")) return;
+  if (deckInfo().answer === "zh") applyRuWordList(deckSeedWords("ru"), "user");
+  else applyWordList(deckSeedWords("zh"), "user");
   saveMeta(); flush();
   $("#wordsTa").value = wordsAsText();
   $("#edCount").textContent = `${ensureWords().length} слов`;
@@ -1328,18 +1563,34 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
    ============================================================ */
 (async function boot(){
   await loadState();
-  if (!state.words){
-    const seed = await loadSeedWords();
-    state.words = seed.list;
-    state.wordsSource = seed.source;
-    dirty.words = true;
-    dirty.meta = true;
-    flush();
-  } else if (await syncSeedWords()){
-    // words.txt из репозитория изменился — берём новый список
+  if (!state.decks) state.decks = {};
+  const startDeck = deckKey();          // раздел, с которого пользователь начал
+  let needFlush = false;
+  for (const k of Object.keys(DECKS)){
+    const ds = deckState(k);
+    // недостающая колода — загружаем; перенесённую со старой версии — сверяем с files
+    const missing = !ds.words;
+    const legacyRefresh = state.legacyDeck && k === "zh" && ds.source === "seed";
+    if (missing || legacyRefresh){
+      const seed = await loadSeedWords(k);
+      state.deck = k;
+      state.words = ds.words || [];
+      if (DECKS[k].answer === "zh") applyRuWordList(seed.words, "seed");
+      else applyWordList(seed.words, "seed");
+      needFlush = true;
+    }
+  }
+  state.legacyDeck = false;
+  state.deck = startDeck;
+  syncCurrentDeck();
+  if (needFlush){ dirty.decks = true; dirty.meta = true; flush(); }
+  else { dirty.meta = true; flush(); }      // сохраняем текущий раздел
+  if (await syncSeedWords()){
+    // списки в репозитории изменились — берём новые
     renderHome();
     toast("Список слов обновлён из репозитория");
   }
+  syncCurrentDeck();
   applyTheme();
   if (synth){
     ttsVoice = pickVoice();
