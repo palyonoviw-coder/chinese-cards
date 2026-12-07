@@ -910,9 +910,8 @@ function renderCard(){
 
   if (dir === "zh"){
     front.innerHTML = stamps + `<span class="dir-tag">中文 → RU</span><div class="word zh">${esc(w.zh)}</div>` +
-      (pinyinOn ? `<div class="pinyin">${esc(w.pinyin)}</div>` : ``);
+      `<div class="pinyin">${esc(w.pinyin)}</div>`;
     back.innerHTML = stamps + `<span class="dir-tag">ответ</span><div class="trans">${esc(w.ru)}</div>` +
-      `<div class="pinyin">${esc(w.pinyin)}</div>` +
       (state.settings.showTts ? ttsBtnHtml(w.zh) : "");
   } else {
     front.innerHTML = stamps + `<span class="dir-tag">RU → 中文</span><div class="word small">${esc(w.ru)}</div>`;
